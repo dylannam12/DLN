@@ -87,6 +87,7 @@ internal static unsafe class Native
     [DllImport("user32.dll")] public static extern nint WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern nint GetAncestor(nint hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool ScreenToClient(nint hwnd, POINT* p);
+    [DllImport("user32.dll")] public static extern nint SendMessageTimeoutW(nint hwnd, uint msg, nint w, nint l, uint flags, uint ms, out nint result);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(nint hwnd, POINT* p);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint MapVirtualKeyW(uint code, uint type);

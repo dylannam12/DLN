@@ -6,7 +6,8 @@ namespace DLN.Core;
 /// </summary>
 internal static class InventoryWatch
 {
-    private const int OpenWithinMs = 400;
+    // Largo, para un juego lento. No se confunde con el chat: la tecla que cierra no cuenta y cada toque vale una sola vez.
+    private const int OpenWithinMs = 2000;
     private static volatile bool _open;
     private static nint _target;
     private static long _keyTime = -OpenWithinMs;
@@ -20,11 +21,18 @@ internal static class InventoryWatch
     {
         nint target = Volatile.Read(ref _target);
         if (target == 0 || Native.GetForegroundWindow() != target) return;
-        long now = Environment.TickCount64;
-        if (keyPressed) _keyTime = now;
-        bool visible = cursor.IsVisible();
+        Update(keyPressed, cursor.IsVisible(), Environment.TickCount64);
+    }
+
+    internal static void Update(bool keyPressed, bool visible, long now)
+    {
+        if (keyPressed && !_wasVisible) _keyTime = now;
         if (!visible) _open = false;
-        else if (!_wasVisible) _open = now - _keyTime < OpenWithinMs;
+        else if (!_wasVisible)
+        {
+            _open = now - _keyTime < OpenWithinMs;
+            _keyTime = now - OpenWithinMs;
+        }
         _wasVisible = visible;
     }
 }

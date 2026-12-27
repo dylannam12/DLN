@@ -11,7 +11,7 @@ internal sealed unsafe class Refiller(Session session)
     private const nuint Tag = 0x444C52;
     private const int Shift = 0x10, ClickEveryMs = 50; // el juego lee los clics 20 veces por segundo
     /// <summary>Con pocos FPS el juego tarda en leer el teclado: la tecla dura más y se repite si no pasó nada.</summary>
-    internal const int HoldMs = 70, OpenTries = 3, OpenWaitMs = 800;
+    internal const int HoldMs = 70, OpenTries = 3, OpenWaitMs = 800, StuckMs = 3000;
     private int _busy;
     private volatile bool _quit, _learning;
 
@@ -20,14 +20,18 @@ internal sealed unsafe class Refiller(Session session)
     /// <summary>Terminó: mensaje para mostrar y si salió bien.</summary>
     public event Action<string, bool>? Finished;
     public event Action<uint[]>? Learned;
+    /// <summary>No hizo nada, y por qué. Va sin sonido: también pasa al escribir en el chat.</summary>
+    public event Action<string>? Skipped;
 
     /// <summary>Tocaste la tecla. Vuelve enseguida; el trabajo sigue en otro hilo.</summary>
     public void Trigger()
     {
         nint game = session.Target;
-        if (game == 0 || Native.GetForegroundWindow() != game) return;
+        if (game == 0) { Skipped?.Invoke("No encuentro Minecraft abierto."); return; }
+        if (Native.GetForegroundWindow() != game) { Skipped?.Invoke("Minecraft no estaba al frente."); return; }
         // Funciona con el clicker prendido o apagado; la emergencia lo corta hasta volver a encender.
-        if (!_learning && (session.Emergency || !session.Settings.AutoRefill)) return;
+        if (!_learning && session.Emergency) { Skipped?.Invoke("Está detenido todo. Encendé DLN para volver a usarlo."); return; }
+        if (!_learning && !session.Settings.AutoRefill) { Skipped?.Invoke("El auto refill está apagado."); return; }
         if (Interlocked.Exchange(ref _busy, 1) != 0) return;
         new Thread(() =>
         {
@@ -53,6 +57,9 @@ internal sealed unsafe class Refiller(Session session)
     }
 
     private bool Ok(nint game) => !_quit && !session.Emergency && session.Target == game && Native.GetForegroundWindow() == game;
+
+    private string Stopped(nint game) => session.Emergency ? "Se cortó: tocaste Detener todo."
+        : Native.GetForegroundWindow() != game ? "Se cortó: Minecraft dejó de estar al frente." : "Se cortó antes de terminar.";
 
     private void Learn(nint game, CursorProbe cursor)
     {
@@ -80,7 +87,7 @@ internal sealed unsafe class Refiller(Session session)
         var item = InventoryVision.Unpack(session.Settings.OtherItem) ?? PackItem.Current()?.Pixels;
         if (item is null) { Finished?.Invoke("No pude leer la poción de tu resource pack. Elegila en el juego.", false); return; }
         bool alreadyOpen = cursor.IsVisible();
-        if (alreadyOpen && !InventoryWatch.Open) return; // chat, menú o cofre: no tocar nada
+        if (alreadyOpen && !InventoryWatch.Open) { Skipped?.Invoke("Había otra cosa abierta: el chat, un menú o un cofre."); return; }
         int key = session.Settings.Keys[(int)HotkeyAction.Inventory];
         if (key <= 6 && !alreadyOpen) { Finished?.Invoke("La tecla de inventario tiene que ser del teclado.", false); return; }
 
@@ -94,10 +101,10 @@ internal sealed unsafe class Refiller(Session session)
             {
                 opened = true;
                 var clock = Stopwatch.StartNew();
-                if (!Open(() => Tap(key), cursor.IsVisible, () => Ok(game)))
+                if (!Open(() => Tap(key), cursor.IsVisible, () => Ok(game), () => CaughtUp(game)))
                 {
-                    message = "El inventario no se abrió.";
-                    Wait(400, () => cursor.IsVisible() || !Ok(game)); // si aparece tarde, abajo se cierra
+                    message = Ok(game) ? "El inventario no se abrió: Minecraft no respondió a la tecla." : Stopped(game);
+                    Wait(1000, () => cursor.IsVisible() || !Ok(game)); // si aparece tarde, abajo se cierra
                     return;
                 }
                 slowness = (int)clock.ElapsedMilliseconds;
@@ -117,7 +124,7 @@ internal sealed unsafe class Refiller(Session session)
             Thread.Sleep(30);
             // Si tardó en abrirse, también tarda en dibujarse
             Wait(Math.Clamp(slowness * 2, 400, 1200), () => { if (!Ok(game)) return true; Look(); return sources.Length > 0; });
-            if (!Ok(game)) return;
+            if (!Ok(game)) { message = Stopped(game); return; }
             if (grid is null) { message = "No encuentro el inventario ni el ítem en la pantalla."; return; }
             if (sources.Length == 0) { message = "No queda ese ítem en el inventario."; return; }
             if (bar == 9) { message = "La barra ya está llena."; return; }
@@ -153,7 +160,7 @@ internal sealed unsafe class Refiller(Session session)
                 todo = last < 0 ? [todo[0]] : [.. todo.Take(last).Where((_, i) => !gone[i])];
             }
             if (moved > 0) message = moved == 1 ? "Pasó 1 ítem a la barra." : $"Pasó {moved} ítems a la barra.";
-            else if (message.Length == 0) message = "No se movió nada: la barra no tiene huecos.";
+            else if (message.Length == 0) message = !Ok(game) ? Stopped(game) : "No se movió nada: la barra no tiene huecos.";
         }
         finally
         {
@@ -161,27 +168,53 @@ internal sealed unsafe class Refiller(Session session)
             // Solo cierra lo que abrió, y solo si sigue abierto y el juego está al frente
             if (opened && Native.GetForegroundWindow() == game && cursor.IsVisible())
             {
-                for (int i = 0; i < 2 && cursor.IsVisible() && Native.GetForegroundWindow() == game; i++)
-                {
-                    Tap(key);
-                    Wait(OpenWaitMs, () => !cursor.IsVisible());
-                }
+                if (!Close(() => Tap(key), cursor.IsVisible, () => Native.GetForegroundWindow() == game, () => CaughtUp(game)))
+                    message += " El inventario quedó abierto.";
             }
             ClickEngine.Suspended = false;
             if (message.Length > 0) Finished?.Invoke(message, moved > 0);
         }
     }
 
-    /// <summary>Toca la tecla hasta que el inventario aparece. No la repite si ya está abierto: lo cerraría.</summary>
-    internal static bool Open(Action press, Func<bool> visible, Func<bool> ok)
+    internal static bool Open(Action press, Func<bool> visible, Func<bool> ok, Func<bool> caughtUp) => Toggle(true, OpenTries, press, visible, ok, caughtUp);
+    internal static bool Close(Action press, Func<bool> visible, Func<bool> ok, Func<bool> caughtUp) => Toggle(false, 2, press, visible, ok, caughtUp);
+
+    /// <summary>
+    /// La misma tecla abre y cierra: repetirla antes de tiempo deshace lo anterior. Por eso solo se repite
+    /// cuando el juego ya atendió el toque y aun así no cambió nada, o sea, cuando el toque se perdió.
+    /// </summary>
+    private static bool Toggle(bool open, int tries, Action press, Func<bool> visible, Func<bool> ok, Func<bool> caughtUp)
     {
-        for (int i = 0; i < OpenTries; i++)
+        for (int i = 0; i < tries; i++)
         {
             if (!ok()) return false;
-            if (!visible()) press();
-            if (Wait(OpenWaitMs, () => visible() || !ok())) return ok();
+            if (visible() == open) return true;
+            press();
+            var clock = Stopwatch.StartNew();
+            if (Wait(OpenWaitMs, () => visible() == open || !ok())) return ok();
+            while (!caughtUp())
+            {
+                if (visible() == open) return true;
+                if (!ok() || clock.ElapsedMilliseconds > StuckMs) return false;
+            }
+            if (Wait(100, () => visible() == open)) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Si la ventana ya atendió todo lo que se le mandó. Es un mensaje vacío, como el que usa Windows para saber
+    /// si un programa responde. Contesta una vez por cuadro: a la tercera ya pasó un cuadro entero desde la tecla.
+    /// </summary>
+    internal static bool CaughtUp(nint window)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            const uint nothing = 0, abortIfHung = 2;
+            if (Native.SendMessageTimeoutW(window, nothing, 0, 0, abortIfHung, 1000, out _) == 0) { Thread.Sleep(20); return false; }
+            Thread.Sleep(20);
+        }
+        return true;
     }
 
     private static bool Wait(int ms, Func<bool> done)
