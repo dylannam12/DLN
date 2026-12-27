@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Usa el mismo código del motor, pero acepta un "dedo" simulado. DLN.exe no lo acepta. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DLN.Pruebas</AssemblyName>
+    <RootNamespace>DLN.Pruebas</RootNamespace>
+    <DefineConstants>$(DefineConstants);DLN_TEST</DefineConstants>
+    <ApplicationManifest>..\..\src\DLN\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\DLN\Core\*.cs" LinkBase="Core" />
+    <EmbeddedResource Include="..\..\src\DLN\Sonidos\*" LogicalName="Sonidos.%(Filename)%(Extension)" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+
+</Project>
