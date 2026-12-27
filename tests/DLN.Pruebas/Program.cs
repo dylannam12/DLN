@@ -30,6 +30,7 @@ internal static unsafe class Program
         }
         if (mode == "tecla") { PressV(); return _failures; }
         if (mode == "packs") { PacksTest(args.Length > 1 ? args[1] : null); return _failures; }
+        if (mode == "abrir") { OpenTest(); return _failures; }
         if (mode == "vision") { VisionTest(args.Length > 1 ? args[1] : null); return _failures; }
         if (mode == "modos") { ModesTest(); return _failures; }
         if (mode == "ventanas")
@@ -619,6 +620,30 @@ internal static unsafe class Program
         var p = new Native.POINT { X = 12, Y = 300 };
         Native.ClientToScreen(game, &p);
         SetCursorPos(p.X, p.Y);
+    }
+
+    /// <summary>Un juego de mentira que pierde toques o responde tarde. No usa el teclado ni el mouse.</summary>
+    private static void OpenTest()
+    {
+        void Case(string name, int lost, int delay, bool opens, int presses, int maxMs, int focusLostAt = int.MaxValue)
+        {
+            var clock = Stopwatch.StartNew();
+            var due = new List<long>();
+            int count = 0;
+            bool Visible() => due.Count(t => clock.ElapsedMilliseconds >= t) % 2 == 1; // la tecla abre y cierra
+            bool result = Refiller.Open(() => { if (++count > lost) due.Add(clock.ElapsedMilliseconds + delay); Thread.Sleep(Refiller.HoldMs); },
+                Visible, () => clock.ElapsedMilliseconds < focusLostAt);
+            long ms = clock.ElapsedMilliseconds;
+            Check(name, result == opens && count == presses && ms <= maxMs && (!opens || Visible()), $"{count} toques, {ms} ms");
+        }
+        Case("Juego normal: un solo toque", 0, 30, true, 1, 200);
+        Case("Juego lento (500 ms): un solo toque", 0, 500, true, 1, 700);
+        Case("Muy lento (750 ms): un solo toque", 0, 750, true, 1, 950);
+        Case("Se pierde un toque: reintenta", 1, 40, true, 2, 1150);
+        Case("Se pierden dos: reintenta", 2, 40, true, 3, 2100);
+        Case("Nunca abre: para a los tres", 9, 0, false, 3, 2900);
+        Case("Se pierde el foco: no insiste", 9, 0, false, 1, 500, focusLostAt: 300);
+        Console.WriteLine(_failures == 0 ? "RESULTADO: OK" : $"RESULTADO: {_failures} FALLAS");
     }
 
     /// <summary>Todos los resource packs instalados: dibuja el inventario con cada uno, sobre fondo revuelto, y busca la poción.</summary>
