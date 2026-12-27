@@ -207,6 +207,7 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
+                        <TextBlock x:Name="RefillResult" TextWrapping="Wrap" Margin="4,0,4,14" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Hint}" Margin="4,0,4,0"
                                    Text="DLN mira qué resource pack tenés puesto y busca la poción con ese dibujo. Muchos servidores prohíben el auto refill, así que usalo solo donde esté permitido."/>
                     </StackPanel>

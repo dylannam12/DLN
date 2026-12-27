@@ -42,8 +42,9 @@ public partial class MainWindow : Window
         _refiller.Finished += (text, ok) =>
         {
             sound.Notify(ok ? ClickSound.Part.On : ClickSound.Part.Off);
-            Dispatcher.BeginInvoke(() => { _refillNote = text; ShowRefill(); });
+            Dispatcher.BeginInvoke(() => Note(text));
         };
+        _refiller.Skipped += text => Dispatcher.BeginInvoke(() => Note(text));
         _refiller.Learned += item => Dispatcher.BeginInvoke(() =>
         {
             _s.OtherItem = InventoryVision.Pack(item);
@@ -119,7 +120,7 @@ public partial class MainWindow : Window
         if (PageSetup is null) return; // la ventana todavía se está armando
         PageClicks.Visibility = Show(TabClicks.IsChecked == true);
         PageRefill.Visibility = Show(TabRefill.IsChecked == true);
-        if (TabRefill.IsChecked == true && _refiller is not null) { _refillNote = ""; ShowRefill(); }
+        if (TabRefill.IsChecked == true && _refiller is not null) ShowRefill();
         PageSound.Visibility = Show(TabSound.IsChecked == true);
         PageJitter.Visibility = Show(TabJitter.IsChecked == true);
         PageSetup.Visibility = Show(TabSetup.IsChecked == true);
@@ -343,6 +344,13 @@ public partial class MainWindow : Window
 
     // ---------- Auto refill ----------
 
+    /// <summary>El último resultado queda a la vista, con la hora, aunque cambies de pestaña.</summary>
+    private void Note(string text)
+    {
+        _refillNote = $"{DateTime.Now:HH:mm:ss}  {text}";
+        ShowRefill();
+    }
+
     private void ShowRefill()
     {
         string key = KeyName(_s.Keys[(int)HotkeyAction.Refill]);
@@ -352,11 +360,12 @@ public partial class MainWindow : Window
         ItemNone.Visibility = Show(item is null && pack is null);
         ItemImage.Source = (item ?? pack?.Pixels) is not { } pixels ? null : System.Windows.Media.Imaging.BitmapSource.Create(
             InventoryVision.Side, InventoryVision.Side, 96, 96, item is null ? PixelFormats.Bgra32 : PixelFormats.Bgr32, null, pixels, InventoryVision.Side * 4);
-        ItemText.Text = _refiller.Learning ? $"En Minecraft, abrí el inventario, poné el mouse sobre el ítem y tocá {key}." + (_refillNote.Length > 0 ? " " + _refillNote : "")
-            : _refillNote.Length > 0 ? _refillNote
+        ItemText.Text = _refiller.Learning ? $"En Minecraft, abrí el inventario, poné el mouse sobre el ítem y tocá {key}."
             : item is not null ? "Elegiste este ítem. Si cambiás de resource pack, elegilo de nuevo."
             : pack is not null ? "Splash de curación. Se actualiza sola cuando cambiás de resource pack."
             : "No pude leer la poción de tu resource pack. Elegila en el juego.";
+        RefillResult.Text = _refillNote;
+        RefillResult.Visibility = Show(_refillNote.Length > 0);
         ResetItem.Visibility = Show(item is not null && !_refiller.Learning);
         LearnButton.Content = _refiller.Learning ? "Cancelar" : "Elegir otro ítem";
     }
