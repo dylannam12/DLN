@@ -35,7 +35,7 @@ Todas se pueden cambiar en **Ajustes**, también por los botones laterales del m
 - **Modo normal:** de 5 a 22 CPS. De fábrica, 20-22. El ritmo puede ser **Parejo** (velocidad fija, en el punto medio), **Por tramos** (cambia cada medio segundo o un segundo) o **Variable** (sube y baja de a poco).
 - **Modo blatant:** de 23 a 50 CPS, con aviso rojo. Reemplaza al modo normal: nunca funcionan los dos a la vez. Siempre arranca apagado y no cambia tus valores normales.
 - **Clics en el inventario:** si abrís el inventario con su tecla (E), sigue haciendo clic mientras mantenés el botón. Un toque corto es un clic común, para ordenar ítems. Si en Minecraft usás otra tecla para el inventario, cambiala también en **Ajustes**.
-- **Auto refill:** V pasa las Splash de curación del inventario a los huecos de la barra, con el clicker prendido o apagado. DLN lee qué resource pack tenés puesto (en `.minecraft`) y toma de ahí el dibujo de la poción, así que al cambiar de pack se actualiza solo. Si el juego va lento y el inventario no aparece, toca la tecla hasta 3 veces. No distingue curación I de II. Si querés otro ítem, tocá *Elegir otro ítem* en **Refill** y mostráselo en el juego. No hace nada en el chat, los menús ni los cofres. Usalo solo donde esté permitido.
+- **Auto refill:** V pasa las Splash de curación del inventario a los huecos de la barra, con el clicker prendido o apagado. DLN lee qué resource pack tenés puesto (en `.minecraft`) y toma de ahí el dibujo de la poción, así que al cambiar de pack se actualiza solo. Si el juego va lento y el inventario no aparece, toca la tecla hasta 3 veces, pero solo si el juego ya atendió el toque anterior. La pestaña **Refill** muestra el último resultado y el motivo si no hizo nada. No distingue curación I de II. Si querés otro ítem, tocá *Elegir otro ítem* en **Refill** y mostráselo en el juego. No hace nada en el chat, los menús ni los cofres. Usalo solo donde esté permitido.
 - **Sonido:** tres clics generados por el programa, dos grabados de mouses reales, o **Mi sonido** para usar una grabación tuya (wav, mp3 o m4a). **Tono** lo hace más grave o más agudo. También avisa con un tono al encender y apagar.
 - **Encender solo al abrir DLN:** en Ajustes, para no tener que activarlo cada vez.
 - **Jitter:** mueve la mira un poco mientras hace clic y la devuelve a su lugar. Si notás que la mira se corre, desactivá "Mejorar la precisión del puntero" en la configuración del mouse de Windows.
@@ -62,6 +62,7 @@ dotnet run --project tests/DLN.Pruebas -c Release -- velocidad 22 60
 dotnet run --project tests/DLN.Pruebas -c Release -- seguridad
 dotnet run --project tests/DLN.Pruebas -c Release -- cambios
 dotnet run --project tests/DLN.Pruebas -c Release -- vision
+dotnet run --project tests/DLN.Pruebas -c Release -- abrir
 dotnet run --project tests/DLN.Pruebas -c Release -- jitter
 dotnet run --project tests/DLN.Pruebas -c Release -- sonido
 ```
