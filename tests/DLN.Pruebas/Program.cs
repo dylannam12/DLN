@@ -625,26 +625,76 @@ internal static unsafe class Program
     /// <summary>Un juego de mentira que pierde toques o responde tarde. No usa el teclado ni el mouse.</summary>
     private static void OpenTest()
     {
-        void Case(string name, int lost, int delay, bool opens, int presses, int maxMs, int focusLostAt = int.MaxValue)
+        void Case(string name, bool open, int lost, int delay, bool works, int presses, int maxMs, int focusLostAt = int.MaxValue)
         {
             var clock = Stopwatch.StartNew();
             var due = new List<long>();
             int count = 0;
-            bool Visible() => due.Count(t => clock.ElapsedMilliseconds >= t) % 2 == 1; // la tecla abre y cierra
-            bool result = Refiller.Open(() => { if (++count > lost) due.Add(clock.ElapsedMilliseconds + delay); Thread.Sleep(Refiller.HoldMs); },
-                Visible, () => clock.ElapsedMilliseconds < focusLostAt);
+            bool Visible() => due.Count(t => clock.ElapsedMilliseconds >= t) % 2 == (open ? 1 : 0); // la tecla abre y cierra
+            bool CaughtUp() { Thread.Sleep(20); return due.All(t => clock.ElapsedMilliseconds >= t); }
+            void Press() { if (++count > lost) due.Add(clock.ElapsedMilliseconds + delay); Thread.Sleep(Refiller.HoldMs); }
+            bool Ok() => clock.ElapsedMilliseconds < focusLostAt;
+            bool result = open ? Refiller.Open(Press, Visible, Ok, CaughtUp) : Refiller.Close(Press, Visible, Ok, CaughtUp);
             long ms = clock.ElapsedMilliseconds;
-            Check(name, result == opens && count == presses && ms <= maxMs && (!opens || Visible()), $"{count} toques, {ms} ms");
+            Thread.Sleep(200); // que no quede un toque de más por llegar
+            Check((open ? "Abrir: " : "Cerrar: ") + name, result == works && count == presses && ms <= maxMs && (!works || Visible() == open), $"{count} toques, {ms} ms");
         }
-        Case("Juego normal: un solo toque", 0, 30, true, 1, 200);
-        Case("Juego lento (500 ms): un solo toque", 0, 500, true, 1, 700);
-        Case("Muy lento (750 ms): un solo toque", 0, 750, true, 1, 950);
-        Case("Se pierde un toque: reintenta", 1, 40, true, 2, 1150);
-        Case("Se pierden dos: reintenta", 2, 40, true, 3, 2100);
-        Case("Nunca abre: para a los tres", 9, 0, false, 3, 2900);
-        Case("Se pierde el foco: no insiste", 9, 0, false, 1, 500, focusLostAt: 300);
+        Case("normal, un solo toque", true, 0, 30, true, 1, 250);
+        Case("tarda 750 ms, un solo toque", true, 0, 750, true, 1, 1000);
+        Case("tarda 1000 ms, no lo cierra", true, 0, 1000, true, 1, 1300);
+        Case("tarda 2000 ms, no lo cierra", true, 0, 2000, true, 1, 2400);
+        Case("se pierde un toque, reintenta", true, 1, 40, true, 2, 1400);
+        Case("se pierden dos, reintenta", true, 2, 40, true, 3, 2500);
+        Case("nunca abre, para a los tres", true, 9, 0, false, 3, 3500);
+        Case("juego trabado, no insiste", true, 0, 60000, false, 1, 3600);
+        Case("se pierde el foco, no insiste", true, 9, 0, false, 1, 500, focusLostAt: 300);
+        Case("normal, un solo toque", false, 0, 30, true, 1, 250);
+        Case("tarda 1000 ms, no lo reabre", false, 0, 1000, true, 1, 1300);
+        Case("tarda 2000 ms, no lo reabre", false, 0, 2000, true, 1, 2400);
+        Case("se pierde un toque, reintenta", false, 1, 40, true, 2, 1400);
+
+        // Una ventana de verdad que atiende 4 veces por segundo, como un juego a 4 FPS
+        nint window = 0; int frames = 0; bool quit = false, stuck = false;
+        var slow = new Thread(() =>
+        {
+            window = CreateWindowExW(0, "STATIC", "DLN prueba", 0, 0, 0, 10, 10, 0, 0, 0, 0);
+            byte* msg = stackalloc byte[64];
+            while (!Volatile.Read(ref quit))
+            {
+                if (!Volatile.Read(ref stuck)) { while (PeekMessageW(msg, 0, 0, 0, 1)) { } Interlocked.Increment(ref frames); }
+                Thread.Sleep(250);
+            }
+        }) { IsBackground = true };
+        slow.Start();
+        while (Volatile.Read(ref frames) == 0) Thread.Sleep(10);
+        int before = Volatile.Read(ref frames);
+        bool caught = Refiller.CaughtUp(window);
+        int passed = Volatile.Read(ref frames) - before;
+        Check("A 4 FPS espera cuadros enteros antes de decidir", caught && passed >= 2, $"{passed} cuadros");
+        Volatile.Write(ref stuck, true); Thread.Sleep(300);
+        Check("Si la ventana está trabada, lo nota", !Refiller.CaughtUp(window));
+        Volatile.Write(ref quit, true);
+
+        // Inventario o chat: se simula el tiempo, en ms
+        bool Watch(params (long at, bool key, bool visible)[] steps)
+        {
+            InventoryWatch.Update(false, false, _watchTime += 100000);
+            foreach (var (at, key, visible) in steps) InventoryWatch.Update(key, visible, _watchTime + at);
+            return InventoryWatch.Open;
+        }
+        Check("Inventario que aparece a los 50 ms", Watch((0, true, false), (50, false, true)));
+        Check("Inventario que aparece a los 1500 ms", Watch((0, true, false), (1500, false, true)));
+        Check("Inventario que sigue abierto un rato", Watch((0, true, false), (900, false, true), (9000, false, true)));
+        Check("Chat sin tocar la E: no es el inventario", !Watch((0, false, false), (50, false, true)));
+        Check("Cerrar con E y abrir el chat enseguida: no es el inventario", !Watch((0, true, false), (50, false, true), (600, true, true), (650, false, false), (900, false, true)));
+        Check("Cerrar rápido con E y abrir el chat: no es el inventario", !Watch((0, true, false), (50, false, true), (600, true, false), (900, false, true)));
+        Check("Escribir una e en el chat no lo vuelve inventario", !Watch((0, false, true), (300, true, true), (600, false, true)));
         Console.WriteLine(_failures == 0 ? "RESULTADO: OK" : $"RESULTADO: {_failures} FALLAS");
     }
+
+    private static long _watchTime;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
+    [DllImport("user32.dll")] private static extern bool PeekMessageW(byte* msg, nint hwnd, uint min, uint max, uint remove);
 
     /// <summary>Todos los resource packs instalados: dibuja el inventario con cada uno, sobre fondo revuelto, y busca la poción.</summary>
     private static void PacksTest(string? learned)
