@@ -10,6 +10,8 @@ internal sealed unsafe class Refiller(Session session)
 {
     private const nuint Tag = 0x444C52;
     private const int Shift = 0x10, ClickEveryMs = 50; // el juego lee los clics 20 veces por segundo
+    /// <summary>Con pocos FPS el juego tarda en leer el teclado: la tecla dura más y se repite si no pasó nada.</summary>
+    internal const int HoldMs = 70, OpenTries = 3, OpenWaitMs = 800;
     private int _busy;
     private volatile bool _quit, _learning;
 
@@ -84,15 +86,21 @@ internal sealed unsafe class Refiller(Session session)
 
         bool opened = false, shift = false;
         string message = "";
-        int moved = 0;
+        int moved = 0, slowness = 0;
         ClickEngine.Suspended = true;
         try
         {
             if (!alreadyOpen)
             {
-                Tap(key);
                 opened = true;
-                if (!Wait(600, () => cursor.IsVisible() || !Ok(game)) || !Ok(game)) { message = "El inventario no se abrió."; return; }
+                var clock = Stopwatch.StartNew();
+                if (!Open(() => Tap(key), cursor.IsVisible, () => Ok(game)))
+                {
+                    message = "El inventario no se abrió.";
+                    Wait(400, () => cursor.IsVisible() || !Ok(game)); // si aparece tarde, abajo se cierra
+                    return;
+                }
+                slowness = (int)clock.ElapsedMilliseconds;
             }
             MoveAside(game);
             Frame? frame = null;
@@ -107,7 +115,8 @@ internal sealed unsafe class Refiller(Session session)
                 bar = same.Skip(SlotGrid.Main).Count(x => x);
             }
             Thread.Sleep(30);
-            Wait(400, () => { if (!Ok(game)) return true; Look(); return sources.Length > 0; });
+            // Si tardó en abrirse, también tarda en dibujarse
+            Wait(Math.Clamp(slowness * 2, 400, 1200), () => { if (!Ok(game)) return true; Look(); return sources.Length > 0; });
             if (!Ok(game)) return;
             if (grid is null) { message = "No encuentro el inventario ni el ítem en la pantalla."; return; }
             if (sources.Length == 0) { message = "No queda ese ítem en el inventario."; return; }
@@ -122,7 +131,8 @@ internal sealed unsafe class Refiller(Session session)
                 Thread.Sleep(ClickEveryMs);
                 foreach (int slot in todo)
                 {
-                    if (!Ok(game)) break;
+                    // Si el inventario se cerró, el clic iría al mundo
+                    if (!Ok(game) || !cursor.IsVisible()) break;
                     var (x, y) = grid.Center(slot);
                     ClickAt(game, x, y);
                     Thread.Sleep(ClickEveryMs);
@@ -131,8 +141,9 @@ internal sealed unsafe class Refiller(Session session)
                 Key(Shift, false);
                 shift = false;
                 if (!Ok(game)) break;
+                if (!cursor.IsVisible()) { message = "El inventario se cerró antes de terminar."; break; }
                 MoveAside(game);
-                Thread.Sleep(100);
+                Thread.Sleep(Math.Clamp(slowness, 100, 400));
                 // Se mira de nuevo: cuenta lo que de verdad se movió
                 if ((frame = ScreenShot.Take(game)) is null) break;
                 var gone = todo.Select(i => !InventoryVision.Same(item, InventoryVision.Read(frame, grid, i))).ToArray();
@@ -150,12 +161,27 @@ internal sealed unsafe class Refiller(Session session)
             // Solo cierra lo que abrió, y solo si sigue abierto y el juego está al frente
             if (opened && Native.GetForegroundWindow() == game && cursor.IsVisible())
             {
-                Tap(key);
-                Wait(400, () => !cursor.IsVisible());
+                for (int i = 0; i < 2 && cursor.IsVisible() && Native.GetForegroundWindow() == game; i++)
+                {
+                    Tap(key);
+                    Wait(OpenWaitMs, () => !cursor.IsVisible());
+                }
             }
             ClickEngine.Suspended = false;
             if (message.Length > 0) Finished?.Invoke(message, moved > 0);
         }
+    }
+
+    /// <summary>Toca la tecla hasta que el inventario aparece. No la repite si ya está abierto: lo cerraría.</summary>
+    internal static bool Open(Action press, Func<bool> visible, Func<bool> ok)
+    {
+        for (int i = 0; i < OpenTries; i++)
+        {
+            if (!ok()) return false;
+            if (!visible()) press();
+            if (Wait(OpenWaitMs, () => visible() || !ok())) return ok();
+        }
+        return false;
     }
 
     private static bool Wait(int ms, Func<bool> done)
@@ -174,7 +200,7 @@ internal sealed unsafe class Refiller(Session session)
     private static void Tap(int vk)
     {
         Key(vk, true);
-        Thread.Sleep(30);
+        Thread.Sleep(HoldMs);
         Key(vk, false);
     }
 
